@@ -1,0 +1,128 @@
+.runnerLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 292px;
+  gap: 16px;
+  align-items: start;
+}
+
+.runnerMain {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.runnerSidebar {
+  position: sticky;
+  top: 16px;
+}
+
+.mapGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
+  gap: 8px;
+}
+
+.mapCell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 44px;
+  border-radius: 8px;
+  border: 1px solid var(--ant-color-border, #d9d9d9);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 13px;
+  line-height: 1.1;
+  transition: transform 0.12s ease, border-color 0.12s ease, background-color 0.12s ease;
+  padding: 2px 4px;
+}
+
+.mapCell:hover {
+  transform: translateY(-1px);
+  border-color: var(--ant-color-primary, #10b981);
+}
+
+.mapCellType {
+  font-size: 10px;
+  font-weight: 500;
+  opacity: 0.78;
+}
+
+.mcqOptionCard {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--ant-color-border, #d9d9d9);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.mcqOptionCard:hover:not(:disabled) {
+  border-color: var(--ant-color-primary, #10b981);
+}
+
+.mcqOptionCard:disabled {
+  cursor: default;
+}
+
+.mcqBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 28px;
+  height: 28px;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 13px;
+  border: 1px solid currentColor;
+}
+
+.splitPreview {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+.fullscreenModal :global(.ant-modal-content) {
+  min-height: 100vh;
+  border-radius: 0;
+}
+
+.fullscreenModal :global(.ant-modal-body) {
+  max-height: calc(100vh - 64px);
+  overflow-y: auto;
+  padding-bottom: 28px;
+}
+
+.sampleOutput {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 12.5px/1.5 ui-monospace, Consolas, monospace;
+}
+
+@media (max-width: 960px) {
+  .runnerLayout {
+    grid-template-columns: 1fr;
+  }
+
+  .runnerSidebar {
+    position: static;
+    order: -1;
+  }
+
+  .splitPreview {
+    grid-template-columns: 1fr;
+  }
+}

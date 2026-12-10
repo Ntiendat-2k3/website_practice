@@ -1,0 +1,15 @@
+.content { color: var(--school-ink); font-size: 15px; line-height: 1.8; overflow-wrap: anywhere; }
+.content :where(h1, h2, h3, h4) { line-height: 1.35; margin: 1.4em 0 .65em; }
+.content h1 { font-size: 1.65rem; }
+.content h2 { font-size: 1.3rem; }
+.content h3 { font-size: 1.1rem; }
+.content p { margin: .7em 0; }
+.content :where(ul, ol) { padding-left: 1.5rem; }
+.content pre { max-width: 100%; overflow: auto; padding: 16px; border-radius: 10px; background: #111827; color: #e5edf7; font: 13px/1.65 ui-monospace, Consolas, monospace; }
+.content :not(pre) > code { padding: 2px 5px; border-radius: 4px; background: var(--school-highlight); font: .9em ui-monospace, Consolas, monospace; }
+.content table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; margin: 1em 0; }
+.content :where(th, td) { padding: 8px 12px; border: 1px solid var(--school-line); text-align: left; }
+.content th { background: var(--school-highlight); }
+.content img { max-width: 100%; height: auto; }
+.content blockquote { margin: 1em 0; padding-left: 16px; border-left: 3px solid var(--school-blue); color: var(--school-muted); }
+@media print { .content { color: #000; } .content pre { white-space: pre-wrap; break-inside: avoid; color: #000; background: #fff; border: 1px solid #bbb; } }

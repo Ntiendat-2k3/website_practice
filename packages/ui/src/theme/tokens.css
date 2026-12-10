@@ -1,0 +1,28 @@
+:root {
+  color-scheme: light;
+  --school-brand-panel: linear-gradient(116deg, #103f47, #007967 65%, #0db99a);
+  --school-brand-yellow: #d9fff3;
+  --school-brand-ink: #172334;
+  --school-brand-blue-ink: #08745e;
+  --school-blue: #008a70;
+  --school-blue-deep: #087863;
+  --school-ink: #172334;
+  --school-muted: #718096;
+  --school-paper: #ffffff;
+  --school-canvas: #f7f9fc;
+  --school-line: #e5ebf1;
+  --school-highlight: #e8f8f2;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --school-brand-panel: linear-gradient(116deg, #123c3c, #075f53 65%, #087d6b);
+  --school-blue: #54ddbc;
+  --school-blue-deep: #8df0d4;
+  --school-ink: #e3eaf2;
+  --school-muted: #95a3b6;
+  --school-paper: #172230;
+  --school-canvas: #101824;
+  --school-line: #2c3a4e;
+  --school-highlight: #153329;
+}

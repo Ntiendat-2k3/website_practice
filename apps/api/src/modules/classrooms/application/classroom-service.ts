@@ -1,0 +1,431 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { AppError } from '../../../common/errors/app-error.js';
+import {
+  ERROR_CODES,
+  type ClassroomFileInput,
+  type ClassroomInput,
+  type ClassroomPracticeEssayGrade,
+  type ClassroomPracticeEssayRunResult,
+  type ClassroomPracticeGradeResult,
+  type ClassroomPracticeInput,
+  type ClassroomPracticeSet,
+  type ClassroomPracticeSubmissionSnapshot,
+  type ClassroomResultsOverview,
+  type ClassroomStudentPracticeSubmission,
+  type ClassroomUpdate,
+  type PracticeEssayQuestion,
+  type PracticeSubmissionReview,
+} from '@starter/shared';
+import type { AuthUser } from '../../../infrastructure/auth/middleware.js';
+import { LocalPythonRunner, type PythonRunner } from '../../../infrastructure/judge/python-runner.js';
+import type { ClassroomPracticeRecord, ClassroomRecord, ClassroomRepository } from '../domain/classroom-repository.js';
+
+const codeHash = (code: string) => createHash('sha256').update(code.toUpperCase()).digest('hex');
+const newCode = () => randomBytes(8).toString('hex').toUpperCase();
+
+/** Kiểm tra quyền theo quan hệ sở hữu/thành viên trước khi trả dữ liệu lớp, tài liệu và đề luyện tập. */
+export class ClassroomService {
+  constructor(
+    private readonly repository: ClassroomRepository,
+    private readonly runner: PythonRunner = new LocalPythonRunner(),
+  ) {}
+
+  private canManage(user: AuthUser, classroom: ClassroomRecord): boolean {
+    return user.id === classroom.ownerId || user.role === 'admin' || Boolean(user.roles?.includes('admin'));
+  }
+
+  async list(user: AuthUser) {
+    const classes = await this.repository.list(user.id);
+    return Promise.all(classes.map(async (item) => this.publicClass(item, user)));
+  }
+
+  private async publicClass(item: ClassroomRecord, user: AuthUser) {
+    return {
+      id: item.id, ownerId: item.ownerId, name: item.name, classCode: item.classCode,
+      schoolYear: item.schoolYear, description: item.description, joinPolicy: item.joinPolicy,
+      status: item.status, createdAt: item.createdAt, updatedAt: item.updatedAt,
+      memberStatus: this.canManage(user, item) ? 'owner' as const : await this.repository.memberStatus(item.id, user.id) ?? undefined,
+    };
+  }
+
+  async find(user: AuthUser, id: string) {
+    const classroom = await this.repository.find(id);
+    if (!classroom) throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Classroom not found');
+    if (!this.canManage(user, classroom) && !['active', 'pending'].includes(await this.repository.memberStatus(id, user.id) ?? '')) {
+      throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Classroom not found');
+    }
+    return this.publicClass(classroom, user);
+  }
+
+  async create(user: AuthUser, input: ClassroomInput) {
+    const code = newCode();
+    const classroom = await this.repository.create(user.id, input, codeHash(code));
+    return { ...await this.publicClass(classroom, user), joinCode: code };
+  }
+
+  async update(user: AuthUser, id: string, input: ClassroomUpdate) {
+    const classroom = await this.managed(user, id);
+    if (classroom.status === 'archived') throw new AppError(409, ERROR_CODES.CONFLICT, 'Archived classroom cannot be edited');
+    return this.publicClass(await this.repository.update(id, input), user);
+  }
+
+  async rotateCode(user: AuthUser, id: string) {
+    const classroom = await this.managed(user, id);
+    if (classroom.status !== 'active') throw new AppError(409, ERROR_CODES.CONFLICT, 'Classroom is archived');
+    const code = newCode();
+    await this.repository.rotateCode(id, codeHash(code));
+    return { joinCode: code };
+  }
+
+  async join(user: AuthUser, code: string) {
+    const classroom = await this.repository.findByCodeHash(codeHash(code));
+    if (!classroom || classroom.status !== 'active') throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Join code not found');
+    if (classroom.ownerId === user.id) throw new AppError(409, ERROR_CODES.CONFLICT, 'You already own this classroom');
+    const status = await this.repository.join(classroom.id, user.id, classroom.joinPolicy === 'open' ? 'active' : 'pending', codeHash(code));
+    if (!status) throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Join code not found');
+    if (status === 'removed' || status === 'rejected') throw new AppError(403, ERROR_CODES.FORBIDDEN, 'You cannot rejoin this classroom');
+    return { classroom: await this.publicClass(classroom, user), status };
+  }
+
+  async members(user: AuthUser, id: string) {
+    await this.managed(user, id);
+    return this.repository.members(id);
+  }
+
+  async changeMember(user: AuthUser, id: string, memberId: string, status: 'active' | 'rejected' | 'removed', reason: string | null) {
+    await this.managed(user, id);
+    if (memberId === user.id) throw new AppError(409, ERROR_CODES.CONFLICT, 'Owner is not a class member');
+    const result = await this.repository.changeMember(user.id, id, memberId, status, reason);
+    if (result === 'missing') throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Member not found');
+    if (result === 'invalid') throw new AppError(409, ERROR_CODES.CONFLICT, 'Member status has changed');
+  }
+
+  async listFiles(user: AuthUser, id: string) {
+    await this.activeAccess(user, id);
+    return this.repository.listFiles(id);
+  }
+
+  async createFile(user: AuthUser, id: string, input: ClassroomFileInput) {
+    await this.managed(user, id);
+    if (input.file.format !== 'markdown' && !input.file.storagePath.startsWith(`${user.id}/`)) {
+      throw new AppError(403, ERROR_CODES.FORBIDDEN, 'Solution file is not owned by this user');
+    }
+    return this.repository.createFile(id, user.id, input);
+  }
+
+  async downloadFileMeta(user: AuthUser, id: string, fileId: string) {
+    await this.activeAccess(user, id);
+    const item = await this.repository.findFile(id, fileId);
+    if (!item || item.file.format === 'markdown') {
+      throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Classroom file not found');
+    }
+    return item.file;
+  }
+
+  async deleteFile(user: AuthUser, id: string, fileId: string) {
+    await this.managed(user, id);
+    if (!await this.repository.deleteFile(id, fileId)) {
+      throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Classroom file not found');
+    }
+  }
+
+  async listPracticeSets(user: AuthUser, id: string): Promise<ClassroomPracticeSet[]> {
+    const classroom = await this.activeAccess(user, id);
+    const canManage = this.canManage(user, classroom);
+    const [sets, submissions] = await Promise.all([
+      this.repository.listPracticeSets(id),
+      this.repository.listPracticeSubmissions(id, user.id),
+    ]);
+    return sets.map((set) => this.sanitizePracticeSet(set, canManage, submissions.get(set.id) ?? null));
+  }
+
+  async createPracticeSet(user: AuthUser, id: string, input: ClassroomPracticeInput) {
+    await this.managed(user, id);
+    await this.checkPracticeProblemIds(id, input);
+    return this.repository.createPracticeSet(id, user.id, input);
+  }
+
+  async updatePracticeSet(user: AuthUser, id: string, setId: string, input: ClassroomPracticeInput) {
+    await this.managed(user, id);
+    await this.checkPracticeProblemIds(id, input);
+    const updated = await this.repository.updatePracticeSet(id, setId, input);
+    if (!updated) throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Practice set not found');
+    return updated;
+  }
+
+  async deletePracticeSet(user: AuthUser, id: string, setId: string) {
+    await this.managed(user, id);
+    if (!await this.repository.deletePracticeSet(id, setId)) {
+      throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Practice set not found');
+    }
+  }
+
+  /** Chạy thử câu tự luận / lập trình theo kiểu Run & Debug (hỗ trợ print và stdin, không chấm đúng/sai). */
+  async runPracticeEssay(
+    user: AuthUser,
+    id: string,
+    setId: string,
+    payload: { questionId: string; code: string; customInput: string },
+  ): Promise<ClassroomPracticeEssayRunResult> {
+    const classroom = await this.activeAccess(user, id);
+    const set = await this.repository.findPracticeSet(id, setId);
+    if (!set) throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Practice set not found');
+    if (set.status !== 'open' && !this.canManage(user, classroom)) {
+      throw new AppError(409, ERROR_CODES.CONFLICT, 'Practice set is closed');
+    }
+
+    const essayFromQuestions = set.questions.find(
+      (q): q is PracticeEssayQuestion => q.id === payload.questionId && q.type === 'essay',
+    );
+    const legacyProblem = set.questions.length === 0 ? set.problems.find((p) => p.id === payload.questionId) : undefined;
+    if (!essayFromQuestions && !legacyProblem) {
+      throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Question not found');
+    }
+
+    const free = await this.runner.runFreeform({ code: payload.code, customInput: payload.customInput });
+    return {
+      questionId: payload.questionId,
+      status: free.passed ? 'executed' : 'error',
+      stdout: free.stdout,
+      error: free.error,
+      durationMs: free.durationMs,
+    };
+  }
+
+  /** Chấm điểm trắc nghiệm + kiểm tra đầu ra phần tự luận ở backend và lưu trạng thái Đã làm cho học sinh. */
+  async submitPracticeSet(
+    user: AuthUser,
+    id: string,
+    setId: string,
+    answers: Record<string, number>,
+    essayCodes: Record<string, string> = {},
+  ): Promise<ClassroomPracticeGradeResult> {
+    const classroom = await this.activeAccess(user, id);
+    const set = await this.repository.findPracticeSet(id, setId);
+    if (!set) throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Practice set not found');
+    const canManage = this.canManage(user, classroom);
+    if (set.status !== 'open' && !canManage) {
+      throw new AppError(409, ERROR_CODES.CONFLICT, 'Practice set is closed');
+    }
+    if (set.dueAt && Date.now() > Date.parse(set.dueAt) && !canManage) {
+      throw new AppError(409, ERROR_CODES.CONFLICT, 'Practice set deadline has passed');
+    }
+    if (set.maxAttempts !== null && set.maxAttempts !== undefined && !canManage) {
+      const used = await this.repository.countPracticeSubmissionsForUser(setId, user.id);
+      if (used >= set.maxAttempts) {
+        throw new AppError(409, ERROR_CODES.CONFLICT, 'Maximum attempts reached');
+      }
+    }
+
+    let score = 0;
+    let maxScore = 0;
+    let correctCount = 0;
+    const mcqs = set.questions.filter((q) => q.type === 'mcq');
+    const results = mcqs.map((q) => {
+      const selected = typeof answers[q.id] === 'number' ? answers[q.id]! : null;
+      const isCorrect = selected === q.correctIndex;
+      maxScore += q.points;
+      if (isCorrect) {
+        score += q.points;
+        correctCount += 1;
+      }
+      return {
+        questionId: q.id,
+        selectedIndex: selected,
+        correctIndex: q.correctIndex,
+        isCorrect,
+        explanation: q.explanation ?? '',
+        points: q.points,
+      };
+    });
+
+    const essays = set.questions.length > 0
+      ? set.questions
+          .filter((q): q is PracticeEssayQuestion => q.type === 'essay')
+          .map((q) => ({ id: q.id, title: q.title, sourceProblemId: q.sourceProblemId }))
+      : set.problems.map((p) => ({ id: p.id, title: p.title, sourceProblemId: p.id }));
+
+    let essayPassedCount = 0;
+    const essayResults: ClassroomPracticeEssayGrade[] = [];
+    for (const essay of essays) {
+      const code = (essayCodes[essay.id] ?? '').trim();
+      if (!code) {
+        essayResults.push({
+          questionId: essay.id,
+          title: essay.title,
+          status: 'submitted',
+          passedCount: 0,
+          totalCount: 0,
+          message: 'Chưa có bài làm code.',
+        });
+        continue;
+      }
+
+      if (essay.sourceProblemId) {
+        const draft = await this.repository.findPublishedProblemDraft(essay.sourceProblemId);
+        if (draft && draft.tests.length > 0) {
+          const run = await this.runner.evaluateProblem({
+            code,
+            judgeMode: draft.judgeMode,
+            referenceCode: draft.referenceCode,
+            codeRules: draft.codeRules ?? [],
+            tests: draft.tests,
+            hideHiddenDetails: !canManage,
+          });
+          const passedAll = run.status === 'passed';
+          if (passedAll) essayPassedCount += 1;
+          essayResults.push({
+            questionId: essay.id,
+            title: essay.title,
+            status: passedAll ? 'passed' : run.compileError ? 'error' : 'failed',
+            passedCount: run.passedCount,
+            totalCount: run.totalCount,
+            message: run.compileError
+              ? run.compileError
+              : `Đạt ${run.passedCount}/${run.totalCount} test.`,
+          });
+          continue;
+        }
+      }
+
+      const free = await this.runner.runFreeform({ code });
+      if (free.passed) {
+        essayPassedCount += 1;
+        essayResults.push({
+          questionId: essay.id,
+          title: essay.title,
+          status: 'submitted',
+          passedCount: 1,
+          totalCount: 1,
+          message: 'Đã lưu bài làm và kiểm tra cú pháp Python hợp lệ.',
+        });
+      } else {
+        essayResults.push({
+          questionId: essay.id,
+          title: essay.title,
+          status: 'error',
+          passedCount: 0,
+          totalCount: 1,
+          message: free.error ?? 'Lỗi thực thi Python.',
+        });
+      }
+    }
+
+    const submittedAt = new Date().toISOString();
+    const gradeResult: ClassroomPracticeGradeResult = {
+      score,
+      maxScore,
+      correctCount,
+      totalMcq: mcqs.length,
+      essayPassedCount,
+      essayTotal: essays.length,
+      submittedAt,
+      results,
+      essayResults,
+    };
+
+    await this.repository.savePracticeSubmission({
+      practiceSetId: setId,
+      classroomId: id,
+      userId: user.id,
+      mcqAnswers: answers,
+      essayCodes,
+      result: gradeResult,
+    });
+
+    return gradeResult;
+  }
+
+  /** Chỉ trả chi tiết bài làm lần gần nhất (kèm đáp án & giải thích) khi người dùng đã nộp bài. */
+  async myPracticeSubmission(user: AuthUser, id: string, setId: string): Promise<PracticeSubmissionReview> {
+    await this.activeAccess(user, id);
+    const set = await this.repository.findPracticeSet(id, setId);
+    if (!set) throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Practice set not found');
+    const review = await this.repository.findPracticeSubmissionForUser(setId, user.id);
+    if (!review) throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Practice submission not found');
+    return review;
+  }
+
+  /** Bảng tổng hợp tiến độ & điểm của tất cả học sinh trong lớp dành cho giáo viên/admin. */
+  async resultsOverview(user: AuthUser, id: string): Promise<ClassroomResultsOverview> {
+    await this.managed(user, id);
+    return this.repository.getResultsOverview(id);
+  }
+
+  /** Danh sách bài nộp mới nhất của từng học sinh trong một đề luyện tập để giáo viên chấm tự luận. */
+  async practiceSetSubmissions(user: AuthUser, id: string, setId: string): Promise<ClassroomStudentPracticeSubmission[]> {
+    await this.managed(user, id);
+    const set = await this.repository.findPracticeSet(id, setId);
+    if (!set) throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Practice set not found');
+    return this.repository.listPracticeSetStudentSubmissions(id, setId);
+  }
+
+  /** Giáo viên chấm điểm và ghi nhận xét cho bài nộp luyện tập của học sinh. */
+  async gradePracticeSubmission(
+    user: AuthUser,
+    id: string,
+    setId: string,
+    submissionId: string,
+    teacherScore: number | null,
+    teacherFeedback: string,
+  ): Promise<ClassroomStudentPracticeSubmission> {
+    await this.managed(user, id);
+    const updated = await this.repository.gradePracticeSubmission(id, setId, submissionId, user.id, teacherScore, teacherFeedback);
+    if (!updated) throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Practice submission not found');
+    return updated;
+  }
+
+  private sanitizePracticeSet(
+    set: ClassroomPracticeRecord,
+    includeAnswers: boolean,
+    lastSubmission: ClassroomPracticeSubmissionSnapshot | null = null,
+  ): ClassroomPracticeSet {
+    const base: ClassroomPracticeSet = {
+      ...set,
+      myStatus: lastSubmission ? 'submitted' : 'not_started',
+      attemptCount: lastSubmission?.attemptCount ?? 0,
+      lastSubmission,
+    };
+    if (includeAnswers) return base;
+    return {
+      ...base,
+      questions: set.questions.map((question) => {
+        if (question.type !== 'mcq') return question;
+        return {
+          id: question.id,
+          type: question.type,
+          promptMd: question.promptMd,
+          options: question.options,
+          points: question.points,
+        };
+      }),
+    };
+  }
+
+  private async checkPracticeProblemIds(classroomId: string, input: ClassroomPracticeInput): Promise<void> {
+    const referencedIds = [
+      ...input.problemIds,
+      ...input.questions.flatMap((q) => (q.type === 'essay' && q.sourceProblemId ? [q.sourceProblemId] : [])),
+    ];
+    const uniqueIds = [...new Set(referencedIds)];
+    if (uniqueIds.length === 0) return;
+    if (!await this.repository.problemsBelongToClassroom(classroomId, uniqueIds)) {
+      throw new AppError(400, ERROR_CODES.VALIDATION_ERROR, 'Practice set problems must be published in this classroom');
+    }
+  }
+
+  private async activeAccess(user: AuthUser, id: string): Promise<ClassroomRecord> {
+    const classroom = await this.repository.find(id);
+    if (!classroom) throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Classroom not found');
+    if (this.canManage(user, classroom)) return classroom;
+    const status = await this.repository.memberStatus(id, user.id);
+    if (status !== 'active') throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Classroom not found');
+    return classroom;
+  }
+
+  private async managed(user: AuthUser, id: string): Promise<ClassroomRecord> {
+    const classroom = await this.repository.find(id);
+    if (!classroom || !this.canManage(user, classroom)) throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Classroom not found');
+    return classroom;
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "name": "@starter/api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/app/server.js",
+  "scripts": {
+    "dev": "tsx watch src/app/server.ts",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "start": "node dist/app/server.js",
+    "db:migrate": "tsx src/database/migrate.ts",
+    "db:seed": "tsx src/database/seed.ts"
+  },
+  "dependencies": {
+    "@starter/shared": "1.0.0",
+    "@supabase/supabase-js": "2.120.0",
+    "cors": "^2.8.6",
+    "dotenv": "^17.0.0",
+    "express": "5.3.0",
+    "express-rate-limit": "^8.0.0",
+    "helmet": "^8.0.0",
+    "jose": "^6.0.0",
+    "pg": "^8.23.0",
+    "pg-hstore": "^2.3.4",
+    "pino": "^10.0.0",
+    "sequelize": "6.37.8",
+    "swagger-ui-express": "^5.0.0",
+    "umzug": "3.8.3",
+    "zod": "^4.6.0"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.0",
+    "@types/express": "^5.0.0",
+    "@types/swagger-ui-express": "^4.1.0",
+    "@types/supertest": "^7.2.0",
+    "supertest": "^7.0.0"
+  }
+}

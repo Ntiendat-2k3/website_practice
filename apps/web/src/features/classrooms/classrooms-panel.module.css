@@ -1,0 +1,12 @@
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 16px; }
+.cardLink { display: block; height: 100%; border-radius: 16px; text-decoration: none; content-visibility: auto; contain-intrinsic-size: 0 215px; }
+.cardLink:focus-visible { outline: 2px solid var(--school-blue); outline-offset: 2px; }
+.classCard { height: 100%; border-color: var(--school-line); transition: border-color .18s ease, transform .18s ease; }
+.cardLink:hover .classCard { border-color: var(--school-blue); transform: translateY(-2px); }
+.classCard :global(.ant-card-body) { display: flex; flex-direction: column; align-items: flex-start; height: 100%; min-height: 205px; }
+.classIcon { display: grid; place-items: center; width: 42px; height: 42px; margin-bottom: 16px; border-radius: 11px; background: color-mix(in srgb, var(--school-blue) 13%, var(--school-paper)); color: var(--school-blue); }
+.className { margin-bottom: 7px; color: var(--school-ink); font-size: 18px; font-weight: 700; line-height: 1.4; }
+.cardLink:hover .className { color: var(--school-blue); }
+.description { margin: 14px 0 0 !important; }
+.tags { margin-top: auto; padding-top: 18px; }
+.empty { padding: 46px 16px; border: 1px dashed var(--school-line); border-radius: 18px; background: var(--school-paper); }

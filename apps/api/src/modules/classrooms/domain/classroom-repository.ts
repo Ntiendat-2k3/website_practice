@@ -1,0 +1,66 @@
+import type {
+  Classroom,
+  ClassroomFileInput,
+  ClassroomFileItem,
+  ClassroomInput,
+  ClassroomPracticeGradeResult,
+  ClassroomPracticeInput,
+  ClassroomPracticeSet,
+  ClassroomPracticeSubmissionSnapshot,
+  ClassroomResultsOverview,
+  ClassroomStudentPracticeSubmission,
+  ClassroomUpdate,
+  PracticeQuestion,
+  PracticeSubmissionReview,
+  ProblemDraft,
+} from '@starter/shared';
+
+export type MemberStatus = 'pending' | 'active' | 'rejected' | 'removed';
+export type ClassroomRecord = Omit<Classroom, 'memberStatus'> & { joinCodeHash: string };
+export type ClassroomMember = { userId: string; email: string; status: MemberStatus; joinedAt: string | null; removedReason: string | null };
+export type ClassroomPracticeRecord = Omit<ClassroomPracticeSet, 'questions'> & { questions: PracticeQuestion[] };
+
+export interface ClassroomRepository {
+  list(userId: string): Promise<ClassroomRecord[]>;
+  find(id: string): Promise<ClassroomRecord | null>;
+  findByCodeHash(hash: string): Promise<ClassroomRecord | null>;
+  create(ownerId: string, input: ClassroomInput, hash: string): Promise<ClassroomRecord>;
+  update(id: string, input: ClassroomUpdate): Promise<ClassroomRecord>;
+  rotateCode(id: string, hash: string): Promise<void>;
+  memberStatus(id: string, userId: string): Promise<MemberStatus | null>;
+  join(id: string, userId: string, status: 'pending' | 'active', codeHash: string): Promise<MemberStatus | null>;
+  members(id: string): Promise<ClassroomMember[]>;
+  changeMember(actorId: string, id: string, userId: string, status: 'active' | 'rejected' | 'removed', reason: string | null): Promise<'updated' | 'unchanged' | 'invalid' | 'missing'>;
+  listFiles(classroomId: string): Promise<ClassroomFileItem[]>;
+  findFile(classroomId: string, fileId: string): Promise<ClassroomFileItem | null>;
+  createFile(classroomId: string, ownerId: string, input: ClassroomFileInput): Promise<ClassroomFileItem>;
+  deleteFile(classroomId: string, fileId: string): Promise<boolean>;
+  listPracticeSets(classroomId: string): Promise<ClassroomPracticeRecord[]>;
+  findPracticeSet(classroomId: string, setId: string): Promise<ClassroomPracticeRecord | null>;
+  problemsBelongToClassroom(classroomId: string, problemIds: string[]): Promise<boolean>;
+  createPracticeSet(classroomId: string, ownerId: string, input: ClassroomPracticeInput): Promise<ClassroomPracticeRecord>;
+  updatePracticeSet(classroomId: string, setId: string, input: ClassroomPracticeInput): Promise<ClassroomPracticeRecord | null>;
+  deletePracticeSet(classroomId: string, setId: string): Promise<boolean>;
+  findPublishedProblemDraft(problemId: string): Promise<ProblemDraft | null>;
+  listPracticeSubmissions(classroomId: string, userId: string): Promise<Map<string, ClassroomPracticeSubmissionSnapshot>>;
+  countPracticeSubmissionsForUser(practiceSetId: string, userId: string): Promise<number>;
+  findPracticeSubmissionForUser(practiceSetId: string, userId: string): Promise<PracticeSubmissionReview | null>;
+  listPracticeSetStudentSubmissions(classroomId: string, setId: string): Promise<ClassroomStudentPracticeSubmission[]>;
+  gradePracticeSubmission(
+    classroomId: string,
+    setId: string,
+    submissionId: string,
+    actorId: string,
+    teacherScore: number | null,
+    teacherFeedback: string,
+  ): Promise<ClassroomStudentPracticeSubmission | null>;
+  getResultsOverview(classroomId: string): Promise<ClassroomResultsOverview>;
+  savePracticeSubmission(input: {
+    practiceSetId: string;
+    classroomId: string;
+    userId: string;
+    mcqAnswers: Record<string, number>;
+    essayCodes: Record<string, string>;
+    result: ClassroomPracticeGradeResult;
+  }): Promise<void>;
+}

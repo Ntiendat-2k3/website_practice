@@ -1,0 +1,6 @@
+{
+  "name": "@starter/config",
+  "version": "1.0.0",
+  "private": true,
+  "exports": { "./typescript": "./tsconfig.base.json" }
+}

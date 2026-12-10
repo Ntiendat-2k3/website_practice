@@ -1,0 +1,111 @@
+.buddy {
+  position: fixed;
+  right: 22px;
+  bottom: 20px;
+  z-index: 900;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.bubble {
+  max-width: 260px;
+  padding: 10px 14px;
+  border: 1px solid var(--school-line);
+  border-radius: 16px 16px 4px 16px;
+  background: var(--school-paper);
+  box-shadow: 0 12px 30px rgb(16 24 36 / 16%);
+  color: var(--school-ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+  pointer-events: auto;
+  animation: bubbleIn .24s cubic-bezier(.34, 1.56, .64, 1);
+}
+
+.dock {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  pointer-events: auto;
+}
+
+.avatarBtn {
+  display: grid;
+  place-items: center;
+  width: 78px;
+  height: 78px;
+  padding: 0;
+  border: 2px solid color-mix(in srgb, var(--school-blue) 45%, var(--school-line));
+  border-radius: 50%;
+  background: radial-gradient(circle at 30% 25%, var(--school-highlight), var(--school-paper));
+  box-shadow: 0 14px 28px rgb(8 120 99 / 20%);
+  cursor: pointer;
+  transition: transform .2s cubic-bezier(.34, 1.56, .64, 1), border-color .2s ease;
+}
+
+.avatarBtn:hover {
+  transform: translateY(-4px) scale(1.04);
+  border-color: var(--school-blue);
+}
+
+.dismissBtn {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--school-line);
+  border-radius: 50%;
+  background: var(--school-paper);
+  color: var(--school-muted);
+  cursor: pointer;
+}
+
+.dismissBtn:hover {
+  color: var(--school-ink);
+  border-color: var(--school-blue);
+}
+
+.restoreBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border: 1px solid var(--school-line);
+  border-radius: 999px;
+  background: var(--school-paper);
+  box-shadow: 0 10px 24px rgb(16 24 36 / 14%);
+  color: var(--school-ink);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.restoreBtn:hover {
+  border-color: var(--school-blue);
+  color: var(--school-blue);
+}
+
+@keyframes bubbleIn {
+  from { opacity: 0; transform: translateY(8px) scale(.92); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@media (max-width: 767px) {
+  .buddy { right: 14px; bottom: 14px; }
+  .avatarBtn { width: 64px; height: 64px; }
+}
+
+@media print {
+  .buddy { display: none !important; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bubble { animation: none !important; }
+}
